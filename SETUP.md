@@ -43,7 +43,7 @@ Keep the in-game minimap visible (top-left, the game's default).
 
 ## 4. First start
 
-1. Double-click **`Start.bat`**. Windows asks for admin permission (UAC) → **Yes**.
+1. Double-click **`GIMapSync.bat`**. Windows asks for admin permission (UAC) → **Yes**.
    Admin is needed because Genshin runs as admin: without it, hotkeys and the tracker's
    key reading don't work while the game is focused.
 2. GIMapSync opens in full map mode. In the **App settings** panel on the right, near
@@ -89,7 +89,7 @@ python -m tracker build
 
    | Copy | Why |
    |---|---|
-   | `gimapsync.py`, `Start.bat`, `requirements.txt`, `README.md`, `SETUP.md` | the app |
+   | `gimapsync.py`, `GIMapSync.bat`, `requirements.txt`, `README.md`, `SETUP.md` | the app |
    | `app/`, `tracker/`, `assets/` | the app's code and the arrow picture |
    | `config.json` (optional) | your opacity, hotkeys, keys, window positions |
    | `data/profile/` (optional) | your marker selections on the website |
@@ -116,12 +116,12 @@ After a move, check:
 
 ## Troubleshooting setup
 
-- **`Start.bat` does nothing**: `pythonw` isn't found. In a terminal, `pythonw --version`
+- **`GIMapSync.bat` does nothing**: `pythonw` isn't found. In a terminal, `pythonw --version`
   must work; if not, reinstall Python with "Add python.exe to PATH" ticked.
 - **`pip install` fails for numpy or PySide6**: your Python is too old or too new; use
   3.12–3.14 (64-bit).
 - **Panel says "Tracker unavailable: No module named ..."**: the packages aren't installed for
-  the Python that `Start.bat` uses; run step 2 again.
+  the Python that `GIMapSync.bat` uses; run step 2 again.
 - **"GIMapSync is already running."**: GIMapSync is open somewhere (maybe minimized or as admin);
   starting it again brings that window to the front.
 - **Anything else**: open the newest file in `logs/`; errors and crash reports are there.

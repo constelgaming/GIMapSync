@@ -55,7 +55,7 @@ python -m pip install -r requirements.txt
 
 Then:
 
-1. Double-click **`Start.bat`** and allow the admin prompt (the game runs as admin; without
+1. Double-click **`GIMapSync.bat`** and allow the admin prompt (the game runs as admin; without
    admin, hotkeys and key reading don't work while the game is focused).
 2. In the **App settings** panel (right side), click **Build map data**. This is the extra
    download: ~6,500 map tiles (~300 MB), about 5 minutes, once.
@@ -171,7 +171,7 @@ Any entry can be a list.
 - **Map flickers black while dragging** (laptops with two graphics chips): the app draws the
   map on the built-in chip; to force another, set `QT_D3D_ADAPTER_INDEX` (0, 1, …).
 - **Minimap ignores clicks**: Pass-through Clicks is on; press `Ctrl+Alt+T`.
-- **Hotkeys don't work in game**: start with `Start.bat` (admin).
+- **Hotkeys don't work in game**: start with `GIMapSync.bat` (admin).
 - **"minimap not found"**: make the game's minimap visible and uncovered, then
   **Minimap selection → Auto** or **Manual**.
 - **"no map data"**: click **Build map data**.
@@ -187,7 +187,7 @@ More: [SETUP.md](SETUP.md#troubleshooting-setup).
 | Path | What it is |
 |---|---|
 | `gimapsync.py` | starts the app |
-| `Start.bat` | starts the app as admin, without a console window |
+| `GIMapSync.bat` | starts the app as admin, without a console window |
 | `requirements.txt` | Python packages |
 | `SETUP.md` | install guide, moving to another PC, setup troubleshooting |
 | `app/main.py` | startup: logging, single instance, hotkeys, window |
