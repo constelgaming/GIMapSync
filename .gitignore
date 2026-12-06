@@ -1,0 +1,43 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+
+# --- Created by GIMapSync while it runs ---
+# Your settings (window positions, hotkeys, game keys, minimap area)
+config.json
+config.json.tmp
+# Website profile (cookies, login, history), website cache, tracker map data
+data/
+# One log per run
+logs/
+*.log
+# Play-session recordings for tracker tuning
+recordings/
+*.gimrec
+
+# --- Editors, OS, tools ---
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# --- Secrets, just in case ---
+.env
+*.env
+*.pem
+*.key
+
+# --- Temp ---
+*.tmp
+*.bak
+tmp/
+temp/

@@ -1,0 +1,10 @@
+# GIMapSync dependencies. Python 3.12 - 3.14 on Windows 10/11.
+# Install: python -m pip install -r requirements.txt
+
+# App: window, embedded website (Qt WebEngine), single-instance socket (Qt Network)
+PySide6==6.11.2
+
+# Position tracker: minimap matching + arrow reading, screen capture
+opencv-python==5.0.0.93
+numpy==2.5.3
+mss==10.2.0
