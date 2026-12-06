@@ -191,7 +191,8 @@ More: [SETUP.md](SETUP.md#troubleshooting-setup).
 | `requirements.txt` | Python packages |
 | `SETUP.md` | install guide, moving to another PC, setup troubleshooting |
 | `app/main.py` | startup: logging, single instance, hotkeys, window |
-| `app/window.py` | the map window and settings panel |
+| `app/window.py` | the map window (both modes) and what its buttons do |
+| `app/settings_panel.py` | builds the settings panel beside the full map |
 | `app/webmap.py` | browser profile, ad blocking, script injected into the map page |
 | `app/tracking.py` | tracker loop, map update check, map data builds (background threads) |
 | `app/keycapture.py` | click-and-press box for game keys |

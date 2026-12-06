@@ -64,6 +64,14 @@ class Matcher:
         self.layer_of = np.empty(len(self.pts), dtype=object)
         for key, s in slices.items():
             self.layer_of[s] = key
+        # Per frame: point numbers sorted by x, so the nearby search only scans a thin
+        # strip instead of every point (Teyvat: 8.7 -> 1.9 ms per match).
+        self.by_x = {}
+        for f in set(self.frame_of.values()):
+            idx = np.concatenate([np.arange(slices[k].start, slices[k].stop) for k in self.keys
+                                  if self.frame_of[k] == f])
+            idx = idx[np.argsort(self.pts[idx, 0], kind="stable")]
+            self.by_x[f] = (idx, self.pts[idx, 0])
         self.sift = cv2.SIFT_create(nfeatures=MAX_FEATURES)
         self.bf = cv2.BFMatcher(cv2.NORM_L2)
         self.index = self._load_index(track_dir, des)
@@ -113,10 +121,12 @@ class Matcher:
         min_pairs = MIN_INLIERS_KNOWN if scales else MIN_INLIERS
         if near is not None:
             frame, nx, ny = near
-            sub = np.concatenate([
-                np.flatnonzero(np.all(np.abs(self.pts[self.slices[k]] - (nx, ny)) < LOCAL_RADIUS, axis=1))
-                + self.slices[k].start
-                for k in self.keys if self.frame_of[k] == frame] or [np.empty(0, int)])
+            idx, xs = self.by_x.get(frame, (np.empty(0, int), np.empty(0, np.float32)))
+            # strip 1 px wider than needed: the exact check below decides (float rounding)
+            cand = idx[np.searchsorted(xs, nx - LOCAL_RADIUS - 1):np.searchsorted(xs, nx + LOCAL_RADIUS + 1)]
+            p = self.pts[cand]
+            # sorted back: same order as a full scan, so matching gives the same result
+            sub = np.sort(cand[(np.abs(p[:, 0] - nx) < LOCAL_RADIUS) & (np.abs(p[:, 1] - ny) < LOCAL_RADIUS)])
             if len(sub) < 2:
                 return None
             pairs = [(m.queryIdx, sub[m.trainIdx]) for m, n in
@@ -143,10 +153,20 @@ class Matcher:
                 continue
             if inl.sum() < MIN_INLIERS:  # few points: only at the known scale
                 known = (scales or {}).get(self.frame_of[layer])
-                if not known or min(abs(np.log(scale * r / known)) for r in (1, *ZOOM_RATIOS))                         > np.log(KNOWN_SCALE_TOLERANCE):
+                if not known or (min(abs(np.log(scale * r / known)) for r in (1, *ZOOM_RATIOS))
+                                 > np.log(KNOWN_SCALE_TOLERANCE)):
                     continue
             if best is None or inl.sum() > best[4]:
                 h, w = gray.shape
                 x, y = M @ np.float32([w / 2, h / 2, 1])
                 best = (layer, float(x), float(y), scale, int(inl.sum()))
         return best
+
+    def locate_tracked(self, gray, mask, moves):
+        """locate() as the tracker uses it: around the Motion estimate first (at its
+        known scales, shrunk when the minimap is zoomed in), then the whole map."""
+        near = (moves.layer, *moves.x) if moves.state() != "lost" else None
+        hit = self.locate(gray, mask, near, moves.known_scales(), ZOOMED_SHRINK if moves.zoom > 1 else 1)
+        if hit is None and near is not None:
+            hit = self.locate(gray, mask)  # whole map, all layers
+        return hit

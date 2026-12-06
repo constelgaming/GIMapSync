@@ -17,7 +17,7 @@ try:  # the tracker is optional; the map works without it
 
     from tracker import arrow, autofind, build, layers
     from tracker.inputs import GameInput, RawMouse, game_window_rect  # noqa: F401 (RawMouse used by main)
-    from tracker.matcher import ZOOMED_SHRINK, Matcher, minimap_mask
+    from tracker.matcher import Matcher, minimap_mask
     from tracker.motion import Motion
     from tracker.recording import JPEG_QUALITY, Recorder
     TRACKER_ERROR = None
@@ -89,23 +89,11 @@ class TrackerThread(QThread):
         last_save, last_arrow_seen = now, now
         last_emit = None
         mask_for = mask = None
-        recorder, rec_seconds, rec_last_t, rec_info_t = None, 0.0, None, 0.0
+        self.recorder, self.rec_seconds, self.rec_last_t, self.rec_info_t = None, 0.0, None, 0.0
         with mss.MSS() as sct:
             while self.running:
                 t0 = time.perf_counter()
-                if self.record_path and (recorder is None or recorder.path != self.record_path):
-                    if recorder:
-                        recorder.close()
-                    recorder = Recorder(self.record_path)
-                    recorder.write({"type": "start", "region": self.region, "game_rect": self.game_rect,
-                                    "keys": self.config["game_keys"], "speeds": moves.speeds,
-                                    "mouse_k": moves.mouse_k})
-                    log.info("Recording to %s", self.record_path)
-                elif not self.record_path and recorder:
-                    recorder.close()
-                    log.info("Recording stopped: %s (%.0f s, %d bytes)", recorder.path,
-                             rec_seconds, recorder.bytes)
-                    recorder, rec_seconds = None, 0.0
+                self.update_recorder(moves)
                 if self.keys_changed:
                     self.keys_changed = False
                     game.set_keys(self.config["game_keys"])
@@ -139,13 +127,7 @@ class TrackerThread(QThread):
                                 mask_for = (self.region["width"], self.region["height"])
                                 mask = minimap_mask(mask_for[1], mask_for[0])
                             gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-                            near = None
-                            if moves.state() != "lost":
-                                near = (moves.layer, *moves.x)
-                            shrink = ZOOMED_SHRINK if moves.zoom > 1 else 1
-                            hit = matcher.locate(gray, mask, near, moves.known_scales(), shrink)
-                            if hit is None and near is not None:
-                                hit = matcher.locate(gray, mask)  # whole map, all layers
+                            hit = matcher.locate_tracked(gray, mask, moves)
                         tick += 1
                 moves.predict(t0, inp, arrow_heading)
 
@@ -168,21 +150,7 @@ class TrackerThread(QThread):
                         self.status.emit(f"{x:.0f}, {y:.0f}" + (" (est.)" if state == "estimated" else "")
                                          + ("" if where == "teyvat" else f" · {layers.BY_KEY[where].name}"))
 
-                if recorder and inp["focused"]:  # only while the game is in front
-                    jpeg = None
-                    if vision:
-                        jpeg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
-                    recorder.write({"t": round(t0, 4), "inp": inp, "arrow": arrow_heading,
-                                    "hit": list(hit) if hit else None,
-                                    "out": self.position_out(moves, matcher)}, jpeg)
-                    if rec_last_t is not None and t0 - rec_last_t < 1:
-                        rec_seconds += t0 - rec_last_t
-                    rec_last_t = t0
-                else:
-                    rec_last_t = None
-                if recorder and t0 - rec_info_t >= 1:
-                    self.record_info.emit(rec_seconds, recorder.bytes)
-                    rec_info_t = t0
+                self.record_tick(t0, inp, bgr if vision else None, arrow_heading, hit, moves, matcher)
 
                 if t0 - last_emit_t >= EMIT_EVERY / TICK_HZ:
                     out = self.position_out(moves, matcher)
@@ -207,11 +175,46 @@ class TrackerThread(QThread):
                     moves.save()
                     last_save = t0
                 self.msleep(max(0, int(1000 / TICK_HZ - (time.perf_counter() - t0) * 1000)))
-        if recorder:
-            recorder.close()
-            log.info("Recording closed: %s (%d bytes)", recorder.path, recorder.bytes)
+        if self.recorder:
+            self.recorder.close()
+            log.info("Recording closed: %s (%d bytes)", self.recorder.path, self.recorder.bytes)
         moves.save()
         log.info("Tracker stopped")
+
+    # ---- session recording (Record button) -----------------------------------------
+    def update_recorder(self, moves):
+        """Open, switch or close the recording file to match self.record_path (set by the window)."""
+        if self.record_path and (self.recorder is None or self.recorder.path != self.record_path):
+            if self.recorder:
+                self.recorder.close()
+            self.recorder = Recorder(self.record_path)
+            self.recorder.write({"type": "start", "region": self.region, "game_rect": self.game_rect,
+                                 "keys": self.config["game_keys"], "speeds": moves.speeds,
+                                 "mouse_k": moves.mouse_k})
+            log.info("Recording to %s", self.record_path)
+        elif not self.record_path and self.recorder:
+            self.recorder.close()
+            log.info("Recording stopped: %s (%.0f s, %d bytes)", self.recorder.path,
+                     self.rec_seconds, self.recorder.bytes)
+            self.recorder, self.rec_seconds = None, 0.0
+
+    def record_tick(self, t0, inp, bgr, arrow_heading, hit, moves, matcher):
+        """Write this tick (bgr = minimap picture on match ticks, else None) and report progress."""
+        if self.recorder and inp["focused"]:  # only while the game is in front
+            jpeg = None
+            if bgr is not None:
+                jpeg = cv2.imencode(".jpg", bgr, [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY])[1].tobytes()
+            self.recorder.write({"t": round(t0, 4), "inp": inp, "arrow": arrow_heading,
+                                 "hit": list(hit) if hit else None,
+                                 "out": self.position_out(moves, matcher)}, jpeg)
+            if self.rec_last_t is not None and t0 - self.rec_last_t < 1:
+                self.rec_seconds += t0 - self.rec_last_t
+            self.rec_last_t = t0
+        else:
+            self.rec_last_t = None
+        if self.recorder and t0 - self.rec_info_t >= 1:
+            self.record_info.emit(self.rec_seconds, self.recorder.bytes)
+            self.rec_info_t = t0
 
     @staticmethod
     def position_out(moves, matcher):

@@ -8,23 +8,17 @@ from PySide6.QtCore import QEvent, QPoint, QTimer, Qt, QUrl
 from PySide6.QtWebEngineCore import QWebEnginePage
 from PySide6.QtGui import QGuiApplication, QImage, QKeySequence
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import (
-    QFormLayout, QFrame, QHBoxLayout, QKeySequenceEdit, QLabel, QPushButton, QScrollArea,
-    QSlider, QToolButton, QToolTip, QVBoxLayout, QWidget,
-)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSlider, QVBoxLayout, QWidget
 
 from . import paths, tracking, webmap
 from .config import DEFAULT_CONFIG, load_config, save_config
 from .hotkeys import HOTKEY_CLICKTHROUGH, HOTKEY_FOLLOW, HOTKEY_MODE, HOTKEY_TRACKING, HOTKEYS
-from .keycapture import KeyCapture
 from .picker import RegionPicker
+from .settings_panel import GAME_KEYS, build_settings_panel
 
 log = logging.getLogger("gimapsync")
 
 EDGE = 6  # px of border used to resize the frameless minimap
-# In-game controls the tracker reads (config "game_keys"); sprint has two slots.
-GAME_KEYS = [("forward", "Forward"), ("back", "Back"), ("left", "Left"), ("right", "Right"),
-             ("sprint", "Sprint"), ("walk_toggle", "Walk / run")]
 
 
 class MapWindow(QWidget):
@@ -97,7 +91,7 @@ class MapWindow(QWidget):
         self.info.setContentsMargins(6, 0, 4, 2)
         bl.addWidget(self.info)
 
-        self.panel = self.build_settings_panel()
+        self.panel = build_settings_panel(self)
 
         body = QHBoxLayout()
         body.setSpacing(0)
@@ -132,195 +126,6 @@ class MapWindow(QWidget):
         slider.setValue(int(self.config["opacity"]))
         slider.valueChanged.connect(self.on_opacity)
         return slider
-
-    def build_settings_panel(self):
-        panel = QWidget(self)
-        panel.setFixedWidth(260)
-        panel.setAttribute(Qt.WA_StyledBackground, True)
-        panel.setStyleSheet(
-            "QWidget{background:#1e1e24; color:#ddd;}"
-            "QKeySequenceEdit, QLineEdit{background:#2b2b33; border:1px solid #444; padding:2px;}"
-            "QToolButton{border:1px solid #666; border-radius:8px; color:#aaa; font-weight:bold;}"
-        )
-
-        def note(text, color="#999"):
-            label = QLabel(text, panel)
-            label.setWordWrap(True)
-            label.setStyleSheet(f"color:{color};")
-            return label
-
-        def info(text):
-            """Small (i) button: shows a short explanation on hover or click."""
-            btn = QToolButton(panel)
-            btn.setText("i")
-            btn.setFixedSize(16, 16)
-            btn.setToolTip(text)
-            btn.clicked.connect(lambda: QToolTip.showText(btn.mapToGlobal(QPoint(0, 16)), text, btn))
-            return btn
-
-        def section(text, *right):
-            row = QHBoxLayout()
-            row.addWidget(QLabel(f"<b>{text}</b>", panel))
-            row.addStretch()
-            for widget in right:
-                row.addWidget(widget)
-            return row
-
-        title = QLabel("<b>App settings</b>", panel)
-
-        # Minimap opacity
-        self.panel_opacity = self.make_opacity_slider(panel)
-        self.opacity_label = QLabel(panel)
-        opacity_row = QHBoxLayout()
-        opacity_row.addWidget(QLabel("Minimap opacity", panel))
-        opacity_row.addWidget(self.panel_opacity, 1)
-        opacity_row.addWidget(self.opacity_label)
-
-        # Minimap selection: Auto / Manual
-        self.find_btn = QPushButton("Auto", panel)
-        self.find_btn.setToolTip("Find the game's minimap automatically")
-        self.find_btn.clicked.connect(self.auto_find)
-        self.pick_btn = QPushButton("Manual", panel)
-        self.pick_btn.setToolTip("Drag a square around the game's minimap yourself")
-        self.pick_btn.clicked.connect(self.begin_region_pick)
-        for btn in (self.find_btn, self.pick_btn):
-            btn.setFixedWidth(52)
-        find_row = QHBoxLayout()
-        find_row.addWidget(QLabel("Minimap selection", panel))
-        find_row.addStretch()
-        find_row.addWidget(self.find_btn)
-        find_row.addWidget(self.pick_btn)
-        find_help = note("For auto - keep the game's minimap visible. For manual - switch to the "
-                         "game within 5 sec, then drag a square around the minimap.")
-
-        # Tracker on/off, status, warning, record
-        self.panel_track_btn = QPushButton(panel)
-        self.panel_track_btn.clicked.connect(self.toggle_tracking)
-        self.tracker_label = QLabel("Tracker: off", panel)
-        self.tracker_label.setWordWrap(True)
-        tracker_warning = note("With the tracker on, keep the in-game minimap always visible, and "
-                               "do not let this window overlap the game's minimap.", "#e8b04a")
-        self.record_btn = QPushButton("Start", panel)
-        self.record_btn.setToolTip("Record the minimap + movement keys while you play, "
-                                   "for tuning the tracker offline (recordings/ folder)")
-        self.record_btn.clicked.connect(self.toggle_recording)
-        self.record_label = QLabel(panel)
-        self.record_label.setStyleSheet("color:#f77;")
-        self.record_label.setWordWrap(True)
-
-        # Map mode: Center / Drag (same as the minimap header button)
-        self.panel_follow_btn = QPushButton(panel)
-        self.panel_follow_btn.clicked.connect(self.toggle_follow)
-        follow_row = QHBoxLayout()
-        follow_row.addWidget(QLabel("Map mode", panel))
-        follow_row.addWidget(info(
-            "Center: the map keeps your position in the middle and switches to the map you are "
-            "in (Enkanomiya, caves, ...).\nDrag: move the map freely; your dot still updates.\n"
-            "Same as the Center/Drag button in the minimap header."))
-        follow_row.addStretch()
-        follow_row.addWidget(self.panel_follow_btn)
-
-        # Game keys
-        self.game_key_edits = {}
-        keys_form = QFormLayout()
-        for action, label in GAME_KEYS:
-            names = self.config["game_keys"][action]
-            names = names if isinstance(names, list) else [names]
-            row = QHBoxLayout()
-            edits = []
-            for slot in range(2 if action == "sprint" else 1):
-                edit = KeyCapture(names[slot] if slot < len(names) else None, slot > 0, panel)
-                edit.changed.connect(lambda _name, a=action: self.on_game_key_edited(a))
-                row.addWidget(edit)
-                edits.append(edit)
-            self.game_key_edits[action] = edits
-            keys_form.addRow(label, row)
-        reset_btn = QPushButton("Reset to default", panel)
-        reset_btn.clicked.connect(self.reset_game_keys)
-        keys_help = note("Your in-game controls, used by the tracker to guess movement. "
-                         "(Esc cancels; Delete clears the second sprint key.)")
-
-        # Shortcuts (hotkeys)
-        self.hotkey_edits = {}
-        hotkeys_form = QFormLayout()
-        for hotkey_id, key, label in HOTKEYS:
-            edit = QKeySequenceEdit(QKeySequence(self.config[key]), panel)
-            edit.setMaximumSequenceLength(1)
-            edit.setClearButtonEnabled(True)
-            edit.editingFinished.connect(
-                lambda hid=hotkey_id, k=key, e=edit: self.on_hotkey_edited(hid, k, e))
-            edit.keySequenceChanged.connect(  # the x button clears without editingFinished
-                lambda seq, hid=hotkey_id, k=key, e=edit:
-                seq.isEmpty() and self.on_hotkey_edited(hid, k, e))
-            self.hotkey_edits[key] = edit
-            name = QWidget(panel)
-            name_row = QHBoxLayout(name)
-            name_row.setContentsMargins(0, 0, 0, 0)
-            name_row.addWidget(QLabel(label, name))
-            if hotkey_id == HOTKEY_CLICKTHROUGH:
-                name_row.addWidget(info(
-                    "In minimap mode, mouse clicks go through the map window to the game, so the "
-                    "map never blocks the game. Press the hotkey again to use the map. "
-                    "Only works in minimap mode."))
-            hotkeys_form.addRow(name, edit)
-        hotkeys_help = note("Click a hotkey box and press the new combination.\n"
-                            "Pass-through Clicks only works in minimap mode.")
-        self.panel_status = QLabel(panel)
-        self.panel_status.setWordWrap(True)
-        self.panel_status.setStyleSheet("color:#f77;")
-
-        # Map data, save
-        self.build_btn = QPushButton("Build map data", panel)
-        self.build_btn.setEnabled(False)
-        self.build_btn.clicked.connect(self.build_map_data)
-        self.mapdata_label = QLabel("Map data: checking for updates...", panel)
-        self.mapdata_label.setWordWrap(True)
-        save_btn = QPushButton("Save config", panel)
-        save_btn.clicked.connect(self.on_save_clicked)
-        self.saved_label = QLabel(panel)
-        self.saved_label.setStyleSheet("color:#7c7;")
-        save_row = QHBoxLayout()
-        save_row.addWidget(save_btn)
-        save_row.addWidget(self.saved_label, 1)
-
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(12, 12, 12, 12)
-        lay.addLayout(section("Record for Debugging", self.record_btn))
-        lay.addWidget(self.record_label)
-        lay.addSpacing(12)
-        lay.addWidget(title)
-        lay.addLayout(opacity_row)
-        lay.addLayout(find_row)
-        lay.addWidget(find_help)
-        lay.addSpacing(12)
-        lay.addLayout(section("Tracker", self.panel_track_btn))
-        lay.addWidget(self.tracker_label)
-        lay.addWidget(tracker_warning)
-        lay.addLayout(follow_row)
-        lay.addSpacing(12)
-        lay.addLayout(section("Game keys", reset_btn))
-        lay.addLayout(keys_form)
-        lay.addWidget(keys_help)
-        lay.addSpacing(12)
-        lay.addLayout(section("Shortcuts"))
-        lay.addLayout(hotkeys_form)
-        lay.addWidget(hotkeys_help)
-        lay.addWidget(self.panel_status)
-        lay.addSpacing(12)
-        lay.addWidget(self.build_btn)
-        lay.addWidget(self.mapdata_label)
-        lay.addSpacing(12)
-        lay.addLayout(save_row)
-        lay.addStretch()
-        self.update_opacity_label()
-        scroll = QScrollArea(self)  # scrolls when the window is shorter than the panel
-        scroll.setWidget(panel)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        scroll.setFixedWidth(panel.width() + 10)
-        scroll.setStyleSheet("QScrollArea{background:#1e1e24;}")
-        return scroll
 
     def on_game_key_edited(self, action):
         edits = self.game_key_edits[action]

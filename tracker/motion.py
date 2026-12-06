@@ -108,11 +108,15 @@ class Motion:
         self.inp = {"focused": False, "offset": None, "mode": None, "mouse_dx": 0}
 
     def save(self):
-        self.store_path.write_text(json.dumps(
+        # Temp file, then swap: a crash mid-write must not leave a broken file, which
+        # the next start would read as "nothing learned" and then overwrite.
+        tmp = self.store_path.with_name(self.store_path.name + ".tmp")
+        tmp.write_text(json.dumps(
             {"zoom": SPEED_ZOOM, "speeds": self.speeds, "learned": self.learned,
              "mouse_k": self.mouse_k, "scales": self.scales,
              "speed_samples": {k: [round(v, 3) for v in vs] for k, vs in self.speed_samples.items()}},
             indent=2))
+        tmp.replace(self.store_path)
 
     # -- per-layer scale -----------------------------------------------------------------
     def zoom_ratio(self, layer, scale):

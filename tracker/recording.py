@@ -61,7 +61,7 @@ def replay(path, track_dir, store_path, out=print):
     import numpy as np
 
     from .arrow import read_arrow
-    from .matcher import ZOOMED_SHRINK, Matcher, minimap_mask
+    from .matcher import Matcher, minimap_mask
     from .motion import Motion
 
     matcher = Matcher(track_dir)
@@ -102,10 +102,7 @@ def replay(path, track_dir, store_path, out=print):
         if mask_for != size:
             mask_for, mask = size, minimap_mask(size[1], size[0])
         gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-        near = (moves.layer, *moves.x) if moves.state() != "lost" else None
-        hit = matcher.locate(gray, mask, near, moves.known_scales(), ZOOMED_SHRINK if moves.zoom > 1 else 1)
-        if hit is None and near is not None:
-            hit = matcher.locate(gray, mask)
+        hit = matcher.locate_tracked(gray, mask, moves)
         if hit:
             layer, x, y, scale, n = hit
             frame = matcher.frame(layer)
